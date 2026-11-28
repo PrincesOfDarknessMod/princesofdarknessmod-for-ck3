@@ -64,7 +64,10 @@ PixelShader =
 
 	Code
 	[[
+		#define SECOND_COLOR_MASK_OFFSET 4
 		#ifdef VARIATIONS_ENABLED
+			// Below this a pattern is one stretched texel at best, and denormals here divide as zero
+			static const float PATTERN_MIN_SCALE = 1e-5f;
 			struct SPatternOutput
 			{
 				float4	_Diffuse;
@@ -79,7 +82,7 @@ PixelShader =
 				float2 Rotate = float2( cos( Desc._Rotation ), sin( Desc._Rotation ) );
 				UV -= vec2( 0.5f);
 				UV = float2( UV.x * Rotate.x - UV.y * Rotate.y, UV.x * Rotate.y + UV.y * Rotate.x );
-				UV /= Desc._Scale;
+				UV /= ( abs( Desc._Scale ) >= PATTERN_MIN_SCALE ? Desc._Scale : 1.0f );
 				UV += vec2( 0.5f );
 				UV += Desc._Offset;
 
@@ -89,6 +92,7 @@ PixelShader =
 				float4 PatternProperties = PdxTex2D( PatternPropertyMaps, float3( UV, Desc._PropertyMapIndex ) );
 				float4 PatternNormalSample = PdxTex2D( PatternNormalMaps, float3( UV, Desc._NormalMapIndex ) );
 
+				float MaskIndexOffset = MaskIndex + OverrideMaskIndexOffset;
 				//If there is a second color mask, the color palette size should be 32-width
 				#ifdef SECOND_COLOR_MASK
 					float PaletteWidth = 32.0f;
@@ -146,6 +150,14 @@ PixelShader =
 				{
 					if( Mask[i] > 0.0f )
 					{
+						SPatternDesc Desc = GetPatternDesc( Input.InstanceIndex, i );
+						// A zero scale is how a pattern is hidden, and dividing the UVs by it yields a NaN no later mask can remove.
+						// Thresholded rather than compared to zero because a denormal flushes to zero in the divide but not in a comparison
+						if( abs( Desc._Scale ) < PATTERN_MIN_SCALE )
+						{
+							continue;
+						}
+
 						float OpacityMask = 0;
 						// CfV (POD)
 						// using the older (pre-1.19) version of the script because the new one breaks our custom clothing colors
@@ -160,11 +172,16 @@ PixelShader =
 
 				//Currently, we're only using 2 channels, leaving 2 channels available.
 				#ifdef SECOND_COLOR_MASK
-					float MaskOffset = 4.0f;
 					for( int i = 0; i < 2; ++i )
 					{
 						if( SecondColorMask[i] > 0.0f )
 						{
+							SPatternDesc Desc = GetSecondPatternDesc( Input.InstanceIndex, i );
+							if( abs( Desc._Scale ) < PATTERN_MIN_SCALE )
+							{
+								continue;
+							}
+
 							float OpacityMask = 0;
 							// CfV (POD) (TODO: check what the second mask actually does)
 							SPatternOutput PatternOutput = ApplyPattern( Input.UV1, GetSecondPatternDesc( Input.InstanceIndex, i ), RandomNumber, ( i + MaskOffset ), OpacityMask, PortraitEffect );
