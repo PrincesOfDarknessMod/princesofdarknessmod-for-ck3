@@ -1276,6 +1276,11 @@ PixelShader =
 
 				Diffuse.a = PdxMeshApplyOpacity( Diffuse.a, Input.Position.xy, PdxMeshGetOpacity( Input.InstanceIndex ) );
 
+				#ifdef DITHERED_OPACITY
+					DitheredOpacity( Diffuse.a, Input.Position.xz );
+					Diffuse.a = 1.0f;
+				#endif
+
 				// CfV (godherja)
 				GH_SPortraitEffect PortraitEffect = GH_ScanMarkerDecals(DecalCount, true, false, false);
 
@@ -2631,7 +2636,31 @@ Effect snap_to_terrain_alpha_to_coverage_selection
 	PixelShader = "PS_noop"
 }
 
+Effect snap_to_terrain_alpha_cutout_selection
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect snap_to_terrain_alpha_terrain_blend_selection
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
 Effect sine_flag_animation_selection
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect boat_bob_atlas_selection
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect boat_bob_atlas_selection_mapobject
 {
 	VertexShader = "VS_standard"
 	PixelShader = "PS_noop"
@@ -2916,13 +2945,49 @@ Effect snap_to_terrain_alpha_to_coverage
 	PixelShader = "PS_noop"
 }
 
+Effect snap_to_terrain_alpha_cutout
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect snap_to_terrain_alpha_terrain_blend
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
 Effect snap_to_terrain_alpha_to_coverage_mapobject
 {
 	VertexShader = "VS_standard"
 	PixelShader = "PS_noop"
 }
 
+Effect snap_to_terrain_alpha_cutout_mapobject
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect snap_to_terrain_alpha_terrain_blend_mapobject
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
 Effect snap_to_terrain_alpha_to_coverage_selection_mapobject
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect snap_to_terrain_alpha_cutout_selection_mapobject
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect snap_to_terrain_alpha_terrain_blend_selection_mapobject
 {
 	VertexShader = "VS_standard"
 	PixelShader = "PS_noop"
@@ -2958,6 +3023,29 @@ Effect sine_flag_animation
 	PixelShader = "PS_noop"
 }
 
+Effect boat_bob_atlas
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect boat_bob_atlasShadow
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect boat_bob_atlas_mapobject
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
+
+Effect boat_bob_atlasShadow_mapobject
+{
+	VertexShader = "VS_standard"
+	PixelShader = "PS_noop"
+}
 
 Effect portrait_anisotropic_hair
 {
