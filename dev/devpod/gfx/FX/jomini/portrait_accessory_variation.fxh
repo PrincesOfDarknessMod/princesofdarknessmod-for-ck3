@@ -76,7 +76,7 @@ PixelShader =
 			};
 
 			// CfV (POD)
-			SPatternOutput ApplyPattern( float2 UV, SPatternDesc Desc, float RandomNumber, int MaskIndex, inout float OpacityMask, GH_SPortraitEffect PortraitEffect )
+			SPatternOutput ApplyPattern( float2 UV, SPatternDesc Desc, float RandomNumber, int MaskIndex, int OverrideMaskIndexOffset, inout float OpacityMask, GH_SPortraitEffect PortraitEffect )
 			{
 				// Rotate and scale around (0.5,0.5)
 				float2 Rotate = float2( cos( Desc._Rotation ), sin( Desc._Rotation ) );
@@ -107,10 +107,9 @@ PixelShader =
 					{
 						// Select from 16-width color palette
 						float3 Sample;
-						// CfV (POD): using the older (pre-1.19) version of the script because the new one breaks our custom clothing colors
-						if ( PatternColorOverrides[MaskIndex + i].a > 0.0f )
+						if ( Desc._UseColorOverrides && PatternColorOverrides[MaskIndexOffset * 4 + i].a > 0.0f )
 						{
-							Sample = PatternColorOverrides[MaskIndex + i].rgb;
+							Sample = PatternColorOverrides[MaskIndexOffset * 4 + i].rgb;
 						}
 						else
 						{
@@ -145,7 +144,8 @@ PixelShader =
 				PatternProperties.r = 1.0f;
 
 				float RandomNumber = GetRandomNumber( Input.InstanceIndex );
-				// CfV (POD): using the older (pre-1.19) version of the script because the new one breaks our custom clothing colors
+				int ColorBase = GetColorOverrideOffset( Input.InstanceIndex ); // -1 or 0/4/8/12
+				int OverrideMaskIndexOffset = max( 0, ColorBase ); // safe fallback, alpha check handles "no override"
 				for( int i = 0; i < 4; ++i )
 				{
 					if( Mask[i] > 0.0f )
@@ -160,8 +160,7 @@ PixelShader =
 
 						float OpacityMask = 0;
 						// CfV (POD)
-						// using the older (pre-1.19) version of the script because the new one breaks our custom clothing colors
-						SPatternOutput PatternOutput = ApplyPattern( Input.UV1, GetPatternDesc( Input.InstanceIndex, i ), RandomNumber, i, OpacityMask, PortraitEffect );
+						SPatternOutput PatternOutput = ApplyPattern( Input.UV1, Desc, RandomNumber, i, OverrideMaskIndexOffset, OpacityMask, PortraitEffect );
 
 						PatternDiffuse = lerp( PatternDiffuse, PatternOutput._Diffuse, Mask[i] * OpacityMask);
 						PatternNormal = lerp( PatternNormal, PatternOutput._Normal.rgb, Mask[i] * OpacityMask);
@@ -184,7 +183,7 @@ PixelShader =
 
 							float OpacityMask = 0;
 							// CfV (POD) (TODO: check what the second mask actually does)
-							SPatternOutput PatternOutput = ApplyPattern( Input.UV1, GetSecondPatternDesc( Input.InstanceIndex, i ), RandomNumber, ( i + MaskOffset ), OpacityMask, PortraitEffect );
+							SPatternOutput PatternOutput = ApplyPattern( Input.UV1, Desc, RandomNumber, ( i + SECOND_COLOR_MASK_OFFSET ), 0, OpacityMask, PortraitEffect );
 
 							PatternDiffuse = lerp( PatternDiffuse, PatternOutput._Diffuse, SecondColorMask[i] * OpacityMask);
 							PatternNormal = lerp( PatternNormal, PatternOutput._Normal.rgb, SecondColorMask[i] * OpacityMask);
