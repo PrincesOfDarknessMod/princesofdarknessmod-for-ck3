@@ -47,15 +47,47 @@ POD_combat_boss_finish_creation_effect = {
 	}
 }
 
-# Character scope. POD_has_infinite_blood_trigger accepts the modifier. PoD has no such rule for other splats; 
-# they are logged and unchanged.
+# Character scope, any splat. Combat charges no energy for the holder's moves
+# (pod_combat_boss_energy_is_free_trigger). For a hunger splat PoD's own rule,
+# POD_has_infinite_blood_trigger, also reads the modifier and holds hunger still.
 POD_combat_boss_grant_unlimited_energy_effect = {
-	if = {
-		limit = { POD_splat_has_hunger_exclusively = yes }
-		add_character_modifier = { modifier = pod_combat_boss_unlimited_energy_modifier }
+	add_character_modifier = { modifier = pod_combat_boss_unlimited_energy_modifier }
+}
+
+# Character scope. Ends the boss status a fight gave: flag, tier, granted moves and unlimited
+# energy. The tier's extra health boxes go with it, so wounds past the shorter track are healed
+# first; a character who survived the fight must not die of the change.
+POD_combat_boss_end_fight_status_effect = {
+	remove_character_flag = pod_combat_boss
+	remove_variable = pod_combat_boss_tier
+	clear_variable_list = pod_combat_boss_moves
+	remove_character_modifier = pod_combat_boss_unlimited_energy_modifier
+	hidden_effect = {
+		if = {
+			limit = { pod_combat_boss_wound_overflow_value > 0 }
+			POD_heal_superficial_wound_effect = { COUNT = pod_combat_boss_wound_overflow_value }
+		}
+		if = {
+			limit = { pod_combat_boss_wound_overflow_value > 0 }
+			POD_heal_aggravated_wound_effect = { COUNT = pod_combat_boss_wound_overflow_value }
+		}
+		# The wound trait follows the share of the track that is filled, and the track just changed.
+		POD_update_wound_trait_xp = yes
 	}
-	else = {
-		debug_log = "POD_combat_boss_grant_unlimited_energy_effect: PoD has an infinite-energy rule for hunger splats only; nothing granted"
+}
+
+# Host scope, from both combat cleanup paths while the fight story still exists. A dead host
+# still reads its session pointer, as the rest of the host-death release does.
+POD_combat_boss_end_fight_status_for_roster_effect = {
+	var:pod_combat_session ?= {
+		if = {
+			limit = { has_variable_list = pod_combat_boss_fight_roster }
+			every_in_list = {
+				variable = pod_combat_boss_fight_roster
+				limit = { is_alive = yes }
+				POD_combat_boss_end_fight_status_effect = yes
+			}
+		}
 	}
 }
 
@@ -68,82 +100,27 @@ POD_combat_boss_launch_failed_effect = {
 }
 
 ######################################################
-###### TEMPORARY BOSS ENCOUNTER LIFECYCLE
+###### BOSS ENCOUNTER ROSTER
 ######################################################
+# Host scope. A fight is built in three steps inside one effect block:
+#   POD_combat_boss_roster_begin_effect = yes
+#   POD_combat_boss_roster_add_template_effect or POD_combat_boss_roster_add_character_effect,
+#   once per enemy; the first enemy added leads the enemy team
+#   POD_combat_boss_roster_launch_effect = { ... }
+# Always end with the launch effect. When the fight cannot start it is the only step that removes
+# unseated spawns and ends boss status on existing characters.
 
-# Player scope.
-# TEMPLATE initializes the new character before seating.
-# TITLE, TEAM_NAME and OUTPUT_EVENT are required localization/event keys.
-# MUSIC is a track key from music/in_game; it is cued on the host once the fight is finalized.
-# INCLUDE_COTERIE is yes/no; eligible companions are seated before finalization.
-# DESPAWN is yes/no: yes registers the boss with combat cleanup, which removes it after the fight;
-# ESCORT_COUNT is number of escorts to the boss
-POD_combat_launch_boss_effect = {
-	POD_combat_launch_boss_roster_effect = {
-		TEMPLATE = $TEMPLATE$
-		BUILD = POD_combat_boss_build_none_effect
-		BUILD_TIER = 0
-		TITLE = $TITLE$
-		TEAM_NAME = $TEAM_NAME$
-		FATALITY = $FATALITY$
-		OUTPUT_EVENT = $OUTPUT_EVENT$
-		INCLUDE_COTERIE = $INCLUDE_COTERIE$
-		DESPAWN = $DESPAWN$
-		MUSIC = $MUSIC$
-		ESCORT_TEMPLATE = $TEMPLATE$
-		ESCORT_COUNT = 0
-		ESCORT_BUILD = POD_combat_boss_build_none_effect
-		ESCORT_TIER = 0
-	}
-}
-
-POD_combat_boss_create_roster_member_effect = {
+# Host scope. Starts an empty roster. A host who cannot fight closes it, and the launch reports that.
+POD_combat_boss_roster_begin_effect = {
+	save_scope_as = pod_combat_boss_host
+	clear_variable_list = pod_combat_boss_pending_roster
+	clear_variable_list = pod_combat_boss_pending_spawns
 	if = {
-		limit = { exists = scope:pod_combat_boss_new_spawn }
-		clear_saved_scope = pod_combat_boss_new_spawn
+		limit = { exists = scope:pod_combat_boss_spawn }
+		clear_saved_scope = pod_combat_boss_spawn
 	}
-	create_character = {
-		template = $TEMPLATE$
-		location = scope:pod_combat_boss_host.location
-		save_scope_as = pod_combat_boss_new_spawn
-	}
-	hidden_effect_new_object = {
-		if = {
-			limit = {
-				exists = scope:pod_combat_boss_new_spawn
-				scope:pod_combat_boss_new_spawn ?= { is_alive = yes }
-			}
-			scope:pod_combat_boss_host = {
-				add_to_variable_list = {
-					name = pod_combat_boss_pending_roster
-					target = scope:pod_combat_boss_new_spawn
-				}
-			}
-			scope:pod_combat_boss_new_spawn = {
-				if = {
-					limit = {
-						has_character_flag = pod_combat_boss
-						NOT = { has_character_flag = pod_combat_boss_creation_finished }
-					}
-					debug_log = pod_combat_boss_hook_late_log
-					POD_combat_boss_finish_creation_effect = yes
-				}
-				$BUILD$ = { TIER = $TIER$ }
-			}
-		}
-		else = { save_scope_value_as = { name = pod_combat_boss_roster_complete value = no } }
-	}
-}
-
-# Player host scope.
-POD_combat_launch_boss_roster_effect = {
-	save_scope_value_as = { name = pod_combat_boss_roster_size value = { value = $ESCORT_COUNT$ add = 1 } }
 	if = {
-		limit = {
-			pod_combat_boss_launch_ready_trigger = yes
-			scope:pod_combat_boss_roster_size >= 1
-			scope:pod_combat_boss_roster_size <= pod_combat_max_team_size
-		}
+		limit = { pod_combat_boss_launch_ready_trigger = yes }
 		# Template grants store move-story references; reload before creating any boss.
 		hidden_effect = {
 			if = {
@@ -157,31 +134,134 @@ POD_combat_launch_boss_roster_effect = {
 				POD_reload_combat_moves = yes
 			}
 		}
-		save_scope_as = pod_combat_boss_host
 		save_scope_value_as = { name = pod_combat_boss_roster_complete value = yes }
-		save_scope_value_as = { name = pod_combat_boss_roster_started value = no }
-		clear_variable_list = pod_combat_boss_pending_roster
-		if = {
-			limit = { exists = scope:pod_combat_boss_spawn }
-			clear_saved_scope = pod_combat_boss_spawn
+	}
+	else = { save_scope_value_as = { name = pod_combat_boss_roster_complete value = no } }
+}
+
+# Host scope. Creates one enemy from TEMPLATE, a scripted character template.
+# BUILD is a scripted effect run on the spawn with TIER (pod_combat_boss_build_effects.txt);
+# pass POD_combat_boss_build_none_effect and 0 for a template whose after_creation did the work.
+POD_combat_boss_roster_add_template_effect = {
+	if = {
+		limit = {
+			scope:pod_combat_boss_roster_complete = yes
+			pod_combat_boss_roster_has_room_trigger = yes
 		}
-		POD_combat_boss_create_roster_member_effect = { TEMPLATE = $TEMPLATE$ BUILD = $BUILD$ TIER = $BUILD_TIER$ }
+		# Cleared first: create_character can leave the saved scope unset on failure.
+		if = {
+			limit = { exists = scope:pod_combat_boss_new_spawn }
+			clear_saved_scope = pod_combat_boss_new_spawn
+		}
+		create_character = {
+			template = $TEMPLATE$
+			location = scope:pod_combat_boss_host.location
+			save_scope_as = pod_combat_boss_new_spawn
+		}
 		hidden_effect_new_object = {
-			scope:pod_combat_boss_new_spawn ?= { save_scope_as = pod_combat_boss_spawn }
-			while = {
-				count = $ESCORT_COUNT$
-				POD_combat_boss_create_roster_member_effect = { TEMPLATE = $ESCORT_TEMPLATE$ BUILD = $ESCORT_BUILD$ TIER = $ESCORT_TIER$ }
-			}
 			if = {
 				limit = {
-					scope:pod_combat_boss_roster_complete = yes
-					exists = scope:pod_combat_boss_spawn
+					exists = scope:pod_combat_boss_new_spawn
+					scope:pod_combat_boss_new_spawn ?= { is_alive = yes }
+				}
+				scope:pod_combat_boss_host = {
+					add_to_variable_list = {
+						name = pod_combat_boss_pending_roster
+						target = scope:pod_combat_boss_new_spawn
+					}
+					# Spawns only: a launch that fails removes these and no one else.
+					add_to_variable_list = {
+						name = pod_combat_boss_pending_spawns
+						target = scope:pod_combat_boss_new_spawn
+					}
+				}
+				scope:pod_combat_boss_new_spawn = {
+					if = {
+						limit = { NOT = { exists = scope:pod_combat_boss_spawn } }
+						save_scope_as = pod_combat_boss_spawn
+					}
+					if = {
+						limit = {
+							has_character_flag = pod_combat_boss
+							NOT = { has_character_flag = pod_combat_boss_creation_finished }
+						}
+						debug_log = pod_combat_boss_hook_late_log
+						POD_combat_boss_finish_creation_effect = yes
+					}
+					$BUILD$ = { TIER = $TIER$ }
+				}
+			}
+			else = { save_scope_value_as = { name = pod_combat_boss_roster_complete value = no } }
+		}
+	}
+	else = { save_scope_value_as = { name = pod_combat_boss_roster_complete value = no } }
+}
+
+# Host scope. Adds CHARACTER, an existing character, as a boss of TIER (1 to 3) for this fight
+# only. Grant boss moves or unlimited energy on the character after this call and before the
+# launch; combat cleanup takes them away again with the flag and tier. The character keeps its
+# own perks, traits and moves and is never removed.
+POD_combat_boss_roster_add_character_effect = {
+	save_scope_value_as = { name = pod_combat_boss_roster_added value = no }
+	if = {
+		limit = { exists = $CHARACTER$ }
+		# Nested: a limit's clauses do not short-circuit, and the availability check needs the character.
+		if = {
+			limit = {
+				scope:pod_combat_boss_roster_complete = yes
+				pod_combat_boss_roster_has_room_trigger = yes
+				$CHARACTER$ = { pod_combat_boss_enemy_available_trigger = { HOST = scope:pod_combat_boss_host } }
+			}
+			hidden_effect = {
+				$CHARACTER$ = {
+					save_scope_as = pod_combat_boss_roster_member
+					POD_combat_initialize_boss_effect = { TIER = $TIER$ }
+					if = {
+						limit = { NOT = { exists = scope:pod_combat_boss_spawn } }
+						save_scope_as = pod_combat_boss_spawn
+					}
+				}
+				scope:pod_combat_boss_host = {
+					add_to_variable_list = {
+						name = pod_combat_boss_pending_roster
+						target = scope:pod_combat_boss_roster_member
+					}
+				}
+			}
+			save_scope_value_as = { name = pod_combat_boss_roster_added value = yes }
+		}
+	}
+	if = {
+		limit = { scope:pod_combat_boss_roster_added = no }
+		save_scope_value_as = { name = pod_combat_boss_roster_complete value = no }
+	}
+}
+
+# Host scope. Starts the fight against the roster.
+# TITLE and TEAM_NAME are localization keys and OUTPUT_EVENT is an event id.
+# MUSIC is a track key from music/in_game, cued on the host once the fight is finalized.
+# INCLUDE_COTERIE is yes/no: available coterie members are seated as allies.
+# DESPAWN is yes/no: yes registers every template spawn with combat cleanup, which removes it
+# after the fight. Existing characters are never registered.
+# Every enemy stops being a boss when the fight is cleaned up, so a spawn kept with DESPAWN = no
+# and an existing character both leave as ordinary characters.
+POD_combat_boss_roster_launch_effect = {
+	hidden_effect_new_object = {
+		save_scope_value_as = { name = pod_combat_boss_roster_started value = no }
+		if = {
+			limit = {
+				scope:pod_combat_boss_roster_complete = yes
+				exists = scope:pod_combat_boss_spawn
+				scope:pod_combat_boss_host = {
+					has_variable_list = pod_combat_boss_pending_roster
 					any_in_list = {
 						variable = pod_combat_boss_pending_roster
 						count = all
 						is_alive = yes
 					}
 				}
+			}
+			scope:pod_combat_boss_host = {
 				POD_combat_create_duel_effect = {
 					INITIATOR = scope:pod_combat_boss_host
 					ATTACKER = scope:pod_combat_boss_host
@@ -197,10 +277,21 @@ POD_combat_launch_boss_roster_effect = {
 						exists = scope:pod_combat_duel
 						scope:pod_combat_duel ?= { has_variable = pod_combat_enemy_team_size }
 					}
+					# The fight story owns the roster from here: either cleanup path ends boss status for it.
+					every_in_list = {
+						variable = pod_combat_boss_pending_roster
+						save_scope_as = pod_combat_boss_roster_member
+						scope:pod_combat_boss_host.var:pod_combat_session = {
+							add_to_variable_list = {
+								name = pod_combat_boss_fight_roster
+								target = scope:pod_combat_boss_roster_member
+							}
+						}
+					}
 					if = {
 						limit = { always = $DESPAWN$ }
 						every_in_list = {
-							variable = pod_combat_boss_pending_roster
+							variable = pod_combat_boss_pending_spawns
 							save_scope_as = pod_combat_boss_roster_member
 							scope:pod_combat_boss_host.var:pod_combat_session = {
 								add_to_variable_list = {
@@ -229,7 +320,7 @@ POD_combat_launch_boss_roster_effect = {
 						}
 						if = {
 							limit = { always = $INCLUDE_COTERIE$ }
-							scope:pod_combat_boss_host.var:coterie ?= {
+							var:coterie ?= {
 								every_in_list = {
 									variable = members
 									limit = { pod_combat_boss_ally_available_trigger = { LEADER = scope:pod_combat_boss_host } }
@@ -248,11 +339,14 @@ POD_combat_launch_boss_roster_effect = {
 					}
 				}
 			}
-			if = {
-				limit = { scope:pod_combat_boss_roster_started = no }
+		}
+		if = {
+			limit = { scope:pod_combat_boss_roster_started = no }
+			scope:pod_combat_boss_host = {
 				if = {
 					limit = { has_variable = pod_combat_session }
-
+					# No turns have started. Release seats without duel-end rewards; the registry is
+					# emptied so the spawns are removed below, with the ones that were never seated.
 					var:pod_combat_session = {
 						every_in_list = {
 							variable = pod_combat_active_slots
@@ -271,8 +365,14 @@ POD_combat_launch_boss_roster_effect = {
 					}
 					pod_combat_cleanup_effect = yes
 				}
+				# No fight owns the roster when none was created, so boss status ends here.
 				every_in_list = {
 					variable = pod_combat_boss_pending_roster
+					limit = { is_alive = yes }
+					POD_combat_boss_end_fight_status_effect = yes
+				}
+				every_in_list = {
+					variable = pod_combat_boss_pending_spawns
 					limit = {
 						is_alive = yes
 						NOT = { has_variable = pod_combat_session }
@@ -281,8 +381,30 @@ POD_combat_launch_boss_roster_effect = {
 				}
 				POD_combat_boss_launch_failed_effect = yes
 			}
+		}
+		scope:pod_combat_boss_host = {
 			clear_variable_list = pod_combat_boss_pending_roster
+			clear_variable_list = pod_combat_boss_pending_spawns
 		}
 	}
-	else = { POD_combat_boss_launch_failed_effect = yes }
+}
+
+# Host scope. One enemy from a hand-authored template, whose after_creation holds its kit.
+# The parameters are the launch effect's, plus TEMPLATE.
+POD_combat_launch_boss_effect = {
+	POD_combat_boss_roster_begin_effect = yes
+	POD_combat_boss_roster_add_template_effect = {
+		TEMPLATE = $TEMPLATE$
+		BUILD = POD_combat_boss_build_none_effect
+		TIER = 0
+	}
+	POD_combat_boss_roster_launch_effect = {
+		TITLE = $TITLE$
+		TEAM_NAME = $TEAM_NAME$
+		FATALITY = $FATALITY$
+		OUTPUT_EVENT = $OUTPUT_EVENT$
+		INCLUDE_COTERIE = $INCLUDE_COTERIE$
+		DESPAWN = $DESPAWN$
+		MUSIC = $MUSIC$
+	}
 }
