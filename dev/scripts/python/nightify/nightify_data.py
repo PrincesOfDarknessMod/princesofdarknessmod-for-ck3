@@ -651,9 +651,6 @@ replace_vanilla_environments = {
 	# All Under Heaven
 	"environment_tgp_frontend_japan_main":		"POD_environment_tgp_frontend_japan_main",
 	"environment_tgp_frontend_celestial_main":	"POD_environment_tgp_frontend_celestial_main",
-	
-	# By God Alone
-	"environment_pam_frontend_papal_main":	"POD_environment_pam_frontend_papal_main",
 }
 
 
