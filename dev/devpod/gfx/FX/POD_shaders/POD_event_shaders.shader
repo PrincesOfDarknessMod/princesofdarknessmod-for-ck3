@@ -1537,6 +1537,417 @@ PixelShader =
 			}
 		]]
 	}
+	MainCode PS_CirclingMasks
+	{
+		Input = "VS_OUTPUT_PDX_GUI"
+		Output = "PDX_COLOR"
+		Code
+		[[
+			//adapted from shadertoy https://www.shadertoy.com/view/fcXBRH
+
+			#define ST_JominiResolution float3(1920.0, 1080.0, 1.0)
+			static const float4 ST_JominiMouse = float4(0.0, 0.0, 0.0, 0.0);
+
+			float glsl_mod(float x, float y) { return x - y * floor(x / y); }
+			float2 glsl_mod(float2 x, float2 y) { return x - y * floor(x / y); }
+			float3 glsl_mod(float3 x, float3 y) { return x - y * floor(x / y); }
+			float4 glsl_mod(float4 x, float4 y) { return x - y * floor(x / y); }
+			float2 glsl_mod(float2 x, float y) { return x - y * floor(x / y); }
+			float3 glsl_mod(float3 x, float y) { return x - y * floor(x / y); }
+			float4 glsl_mod(float4 x, float y) { return x - y * floor(x / y); }
+
+			#define ST_MAX_STEPS 100
+			#define ST_MAX_DIST 40.0
+			#define ST_SURF_DIST 0.002
+			#define ST_NUM_MASKS 5.0
+			#define ST_PI 3.14159265
+
+			float2x2 ST_rot(float a) {
+				float s = sin(a), c = cos(a);
+				return float2x2(c, -s, s, c);
+			}
+
+			// 3D Value Noise & fBm for procedural marble veins
+			float ST_hash31(float3 p) {
+				p = frac(p * 0.1031);
+				p += dot(p, p.yzx + 33.33);
+				return frac((p.x + p.y) * p.z);
+			}
+
+			float ST_noise3D(float3 p) {
+				float3 i = floor(p);
+				float3 f = frac(p);
+				f = f * f * (3.0 - 2.0 * f);
+
+				return lerp(
+					lerp(lerp(ST_hash31(i + float3(0, 0, 0)), ST_hash31(i + float3(1, 0, 0)), f.x),
+						lerp(ST_hash31(i + float3(0, 1, 0)), ST_hash31(i + float3(1, 1, 0)), f.x), f.y),
+					lerp(lerp(ST_hash31(i + float3(0, 0, 1)), ST_hash31(i + float3(1, 0, 1)), f.x),
+						lerp(ST_hash31(i + float3(0, 1, 1)), ST_hash31(i + float3(1, 1, 1)), f.x), f.y), f.z
+				);
+			}
+
+			float ST_fbm(float3 p) {
+				float v = 0.0;
+				float a = 0.5;
+				float3x3 m = float3x3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
+				for (int i = 0; i < 5; i++) {
+					v += a * ST_noise3D(p);
+					p = mul(m, p) * 2.03 + 1.7;
+					a *= 0.5;
+				}
+				return v;
+			}
+
+			// Smooth boolean operations for organic facial sculpting
+			float ST_smin(float a, float b, float k) {
+				float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+				return lerp(b, a, h) - k * h * (1.0 - h);
+			}
+
+			float ST_smax(float a, float b, float k) {
+				return -ST_smin(-a, -b, k);
+			}
+
+			float ST_sdCapsule(float3 p, float3 a, float3 b, float r) {
+				float3 pa = p - a, ba = b - a;
+				float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+				return length(pa - ba * h) - r;
+			}
+
+			// Classic oval mask shell with 5 expressions:
+			// 0: Sadness, 1: Happiness, 2: Serenity, 3: Anger, 4: Confusion
+			float ST_sdEmotionMask(float3 p, int emotion) {
+				// 1. Original classic oval mask shell
+				float3 q = p;
+				q.y *= 0.72;
+				q.x *= 1.05;
+				q.z -= 0.18 * (q.x * q.x + q.y * q.y * 0.5);
+
+				float outer = length(q) - 0.85;
+				float inner = length(q - float3(0.0, 0.0, -0.14)) - 0.80;
+				float shell = max(outer, -inner);
+				shell = max(shell, -p.z - 0.08);
+
+				// 2. Classic sculpted nose
+				float nose = ST_sdCapsule(p, float3(0.0, 0.28, 0.75), float3(0.0, -0.08, 0.90), 0.085);
+				shell = ST_smin(shell, nose, 0.08);
+
+				float3 bp = float3(abs(p.x), p.y, p.z);
+
+				if (emotion == 0) {
+					// === 0: SADNESS ===
+					// Drooping outer brows
+					float brow = ST_sdCapsule(bp, float3(0.07, 0.36, 0.80), float3(0.42, 0.22, 0.72), 0.055);
+					shell = ST_smin(shell, brow, 0.06);
+
+					// Sorrowful downward-slanted hollow eye sockets
+					float3 ep = bp - float3(0.26, 0.16, 0.78);
+					ep.xy = mul(ep.xy, ST_rot(-0.30));
+					ep.x *= 0.75;
+					ep.y *= 1.35;
+					float eyeHole = length(ep) - 0.13;
+					shell = ST_smax(shell, -eyeHole, 0.03);
+
+					// Downturned wailing mouth
+					float3 mp = p - float3(0.0, -0.42, 0.76);
+					mp.y += 0.75 * mp.x * mp.x;
+					mp.x *= 0.62;
+					mp.y *= 1.15;
+					float mouthHole = length(mp) - 0.16;
+					shell = ST_smax(shell, -mouthHole, 0.04);
+
+					// Cheek folds
+					float cheek = ST_sdCapsule(bp, float3(0.24, -0.05, 0.78), float3(0.36, -0.35, 0.70), 0.04);
+					shell = ST_smin(shell, cheek, 0.07);
+
+				} else if (emotion == 1) {
+					// === 1: HAPPINESS ===
+					// High arched cheerful brows
+					float3 browP = bp - float3(0.25, 0.34, 0.78);
+					browP.y += 0.50 * browP.x * browP.x;
+					float brow = ST_sdCapsule(browP, float3(-0.15, 0.0, 0.0), float3(0.16, -0.02, -0.05), 0.052);
+					shell = ST_smin(shell, brow, 0.06);
+
+					// Happy upturned crescent eyes
+					float3 ep = bp - float3(0.25, 0.17, 0.78);
+					ep.y += 0.55 * ep.x * ep.x;
+					ep.xy = mul(ep.xy, ST_rot(0.14));
+					ep.x *= 0.72;
+					ep.y *= 1.50;
+					float eyeHole = length(ep) - 0.125;
+					shell = ST_smax(shell, -eyeHole, 0.03);
+
+					// Wide open laughing grin
+					float3 mp = p - float3(0.0, -0.34, 0.77);
+					mp.y -= 0.78 * mp.x * mp.x;
+					mp.x *= 0.54;
+					mp.y *= 1.05;
+					float mouthHole = length(mp) - 0.18;
+					mouthHole = max(mouthHole, p.y + 0.24);
+					shell = ST_smax(shell, -mouthHole, 0.035);
+
+					// Raised smiling cheek apples
+					float cheek = length(bp - float3(0.33, -0.06, 0.76)) - 0.10;
+					shell = ST_smin(shell, cheek, 0.09);
+
+				} else if (emotion == 2) {
+					// === 2: SERENITY ===
+					float3 browP = bp - float3(0.25, 0.33, 0.79);
+					browP.y += 0.25 * browP.x * browP.x;
+					float brow = ST_sdCapsule(browP, float3(-0.15, 0.0, 0.0), float3(0.17, -0.01, -0.05), 0.042);
+					shell = ST_smin(shell, brow, 0.07);
+
+					// Peaceful closed crescent eyes
+					float3 ep = bp - float3(0.25, 0.16, 0.80);
+					ep.y += 0.85 * ep.x * ep.x;
+					float eyeSlit = ST_sdCapsule(ep, float3(-0.13, 0.0, 0.0), float3(0.13, 0.0, -0.03), 0.022);
+					shell = ST_smax(shell, -eyeSlit, 0.02);
+
+					// Straight, level closed-lip mouth following the mask's horizontal curve
+					float3 mp = p - float3(0.0, -0.38, 0.80);
+					float lipRidge = ST_sdCapsule(mp, float3(-0.21, 0.0, -0.025), float3(0.21, 0.0, -0.025), 0.034);
+					shell = ST_smin(shell, lipRidge, 0.045);
+					// Clean straight horizontal lip groove
+					float lipLine = ST_sdCapsule(mp, float3(-0.20, 0.0, 0.0), float3(0.20, 0.0, 0.0), 0.015);
+					shell = ST_smax(shell, -lipLine, 0.015);
+
+				} else if (emotion == 3) {
+					// === 3: ANGER ===
+					// Steep V-furrowed brows
+					float brow = ST_sdCapsule(bp, float3(0.05, 0.19, 0.84), float3(0.43, 0.38, 0.71), 0.065);
+					shell = ST_smin(shell, brow, 0.05);
+
+					// Narrowed, fiercely slanted eyes
+					float3 ep = bp - float3(0.25, 0.15, 0.78);
+					ep.xy = mul(ep.xy, ST_rot(0.35));
+					ep.x *= 0.70;
+					ep.y *= 1.80;
+					float eyeHole = length(ep) - 0.125;
+					shell = ST_smax(shell, -eyeHole, 0.025);
+
+					// Tense downturned scowl
+					float3 mp = p - float3(0.0, -0.41, 0.77);
+					mp.y += 0.60 * mp.x * mp.x;
+					mp.x *= 0.56;
+					mp.y *= 1.45;
+					float mouthHole = length(mp) - 0.145;
+					shell = ST_smax(shell, -mouthHole, 0.025);
+
+				} else {
+					// === 4: CONFUSION ===
+					// Left brow raised VERY high in an arch; right brow pulled low and flat
+					float3 browLP = p - float3(-0.25, 0.42, 0.78);
+					browLP.y += 0.60 * browLP.x * browLP.x;
+					float leftBrow  = ST_sdCapsule(browLP, float3(-0.15, -0.02, -0.04), float3(0.15, 0.0, 0.01), 0.052);
+					float rightBrow = ST_sdCapsule(p, float3(0.06, 0.22, 0.82), float3(0.42, 0.24, 0.72), 0.060);
+					shell = ST_smin(shell, min(leftBrow, rightBrow), 0.05);
+
+					// Left eye wide open & high; right eye squinted & lower
+					float3 epL = p - float3(-0.25, 0.21, 0.78);
+					epL.x *= 0.90;
+					epL.y *= 0.95;
+					float eyeL = length(epL) - 0.135;
+
+					float3 epR = p - float3(0.25, 0.12, 0.78);
+					epR.xy = mul(epR.xy, ST_rot(0.20));
+					epR.x *= 0.70;
+					epR.y *= 1.95;
+					float eyeR = length(epR) - 0.125;
+					shell = ST_smax(shell, -min(eyeL, eyeR), 0.025);
+
+					// Small, off-center quizzical "o" / crooked mouth shifted to the side
+					float3 mp = p - float3(0.10, -0.39, 0.78);
+					mp.xy = mul(mp.xy, ST_rot(-0.35));
+					mp.x *= 0.95;
+					mp.y *= 1.15;
+					float mouthHole = length(mp) - 0.095;
+					shell = ST_smax(shell, -mouthHole, 0.025);
+				}
+
+				return shell;
+			}
+
+			// Converts world space to mask-local space (fixed sequence: 0=Sadness, 1=Happiness, 2=Serenity, 3=Anger, 4=Confusion)
+			// This function required changes from the original, all of which I've commented
+			float3 ST_toMaskLocal(float3 p, out float id, out int emotion) {
+				float angleStep = 2.0 * ST_PI / ST_NUM_MASKS;
+				float orbitTime = GlobalTime * 0.45;
+
+				float3 ringP = p;
+				// Replaced *= with mul to better handle the matrices
+				ringP.xz = mul(ringP.xz, ST_rot(orbitTime));
+
+				// Prevent atan2(0, 0)
+				float radialLengthSq = dot(ringP.xz, ringP.xz);
+				float a = 0.0;
+				if (radialLengthSq > 0.000001) {
+					a = atan2(ringP.z, ringP.x);
+				}
+				// Better name sectorID for my own sanity
+				float sectorID = floor((a + 0.5 * angleStep) / angleStep);
+				float sectorAngle = sectorID * angleStep;
+				// Change addition from +50 to +2 
+				// I think +50 was there to guarantee non-negative values since 50 mod 5 = 0
+				// I used +2 because sectorID has a range of [-2,2] and -2 is obviously not a valid emotion ID
+				id = glsl_mod(sectorID + 2.0, ST_NUM_MASKS);
+				emotion = (int)id;
+
+				// Replaced *= with mul to better handle the matrices
+				// Removed negative signs on sectorAngle and ST_PI because events function differently than shadertoys
+				// Otherwise, facial features were on the wrong side of the mask, away from the camera
+				float3 localP = ringP;
+				localP.xz = mul(localP.xz, ST_rot(sectorAngle));
+				localP.x -= 4.2;
+				localP.xz = mul(localP.xz, ST_rot(ST_PI * 0.5));
+
+				float phase = sectorID * 1.3 + GlobalTime * 1.6;
+				localP.y -= sin(phase) * 0.25;
+				localP.xy = mul(localP.xy, ST_rot(sin(phase * 0.7) * 0.12));
+				localP.yz = mul(localP.yz, ST_rot(cos(phase * 0.5) * 0.10));
+
+				return localP;
+			}
+
+			float ST_map(float3 p) {
+				float id = 0.0;
+				int emotion = 0;
+				float3 localP = ST_toMaskLocal(p, id, emotion);
+				return ST_sdEmotionMask(localP, emotion);
+			}
+
+			float3 ST_getNormal(float3 p) {
+				float2 e = float2(0.002, 0.0);
+				return normalize(float3(ST_map(p + e.xyy) - ST_map(p - e.xyy), ST_map(p + e.yxy) - ST_map(p - e.yxy), ST_map(p + e.yyx) - ST_map(p - e.yyx)));
+			}
+
+			float ST_raymarch(float3 ro, float3 rd) {
+				float dO = 0.0;
+				for (int i = 0; i < ST_MAX_STEPS; i++) {
+					float3 p = ro + rd * dO;
+					float dS = ST_map(p);
+					dO += dS;
+					if (dO > ST_MAX_DIST || abs(dS) < ST_SURF_DIST) break;
+				}
+				return dO;
+			}
+
+			// Procedural Black Marble
+			float3 ST_getBlackMarble(float3 localP, float id) {
+				float3 p = localP * 3.8 + float3(id * 13.7, id * 5.2, id * 9.1);
+				float warp = ST_fbm(p * 1.6);
+				float smoke = smoothstep(0.42, 0.78, ST_fbm(p * 1.2 + warp * 0.8));
+				float3 baseBlack = lerp(float3(0.02, 0.02, 0.024), float3(0.055, 0.058, 0.065), smoke);
+
+				float vein1 = sin((p.x + p.y * 0.75) * 3.6 + warp * 4.8);
+				vein1 = smoothstep(0.978, 0.998, abs(vein1));
+
+				float veinMask = smoothstep(0.32, 0.68, ST_fbm(p * 0.85 + 4.1));
+				vein1 *= veinMask;
+
+				float crackNoise = abs(ST_fbm(p * 2.4 + warp * 1.4) - 0.5);
+				float sharpCrack = smoothstep(0.012, 0.001, crackNoise);
+				float subVein = smoothstep(0.026, 0.006, crackNoise) * 0.16 * veinMask;
+
+				float3 veinColor = float3(0.78, 0.76, 0.73);
+				float3 crackColor = float3(0.86, 0.80, 0.68);
+
+				float3 albedo = baseBlack;
+
+				albedo = lerp(albedo, veinColor * 0.45, subVein);
+				albedo = lerp(albedo, veinColor, vein1 * 0.52);
+				albedo = lerp(albedo, crackColor, sharpCrack * 0.58);
+				return albedo;
+			}
+			// Helper for crisp, attenuating concentric water rings
+			float ST_ringRipple(float2 uv, float2 center, float freq, float speed, float t) {
+				float d = length(uv - center);
+				float atten = exp(-d * 1.35);
+				return sin(d * freq - t * speed) * atten;
+			}
+
+			// Flat 2D plane water heightfield
+			float ST_flatWaterHeight(float2 uv) {
+				float t = GlobalTime * 0.65;
+				float h = ST_ringRipple(uv, float2(0.0, 0.0), 22.0, 2.2, t) * 0.016;
+				h += ST_ringRipple(uv, float2(-0.55, 0.25), 26.0, 2.5, t + 1.4) * 0.012;
+				h += ST_ringRipple(uv, float2(0.50, -0.30), 24.0, 2.0, t + 3.1) * 0.012;
+				h += ST_ringRipple(uv, float2(-0.20, -0.42), 30.0, 2.8, t + 4.7) * 0.009;
+				h += ST_ringRipple(uv, float2(0.35, 0.38), 28.0, 2.4, t + 2.2) * 0.009;
+				h += sin(uv.x * 9.0 + uv.y * 6.0 - t * 1.1) * 0.005;
+				h += cos(uv.x * 7.0 - uv.y * 10.0 + t * 0.9) * 0.004;
+				return h;
+			}
+
+			// Renders the flat 2D rippling reddish water sheet behind the masks
+			float3 ST_getFlatWaterBackground(float2 uv) {
+				float2 e = float2(0.003, 0.0);
+				float h = ST_flatWaterHeight(uv);
+				float3 n = normalize(float3(h - ST_flatWaterHeight(uv + e.xy), h - ST_flatWaterHeight(uv + e.yx), 0.022));
+				float3 lightDir = normalize(float3(0.25, 0.80, 0.55));
+				float3 viewDir = float3(0.0, 0.0, 1.0);
+				float3 halfVec = normalize(lightDir + viewDir);
+				float diff = max(dot(n, lightDir), 0.0);
+				float spec = pow(max(dot(n, halfVec), 0.0), 90.0);
+				float broadSheen = pow(max(dot(n, halfVec), 0.0), 18.0);
+				float crest = smoothstep(-0.012, 0.018, h);
+				float vignette = clamp(1.0 - length(uv) * 0.42, 0.25, 1.0);
+				float3 troughCol = float3(0.025, 0.006, 0.010);
+				float3 waveCol   = float3(0.14, 0.022, 0.032);
+				float3 col = lerp(troughCol, waveCol, diff * crest * 1.15) * vignette;
+				col += float3(0.24, 0.04, 0.055) * broadSheen * 0.45 * vignette;
+				col += float3(0.85, 0.45, 0.48) * spec * 0.65 * vignette;
+				return col;
+			}
+
+			PDX_MAIN
+			{
+				float2 JominiUV = float2(Input.UV0.x, 1.0 - Input.UV0.y);
+				float2 fragCoord = JominiUV * float2(1920.0, 1080.0);
+				float4 fragColor = float4(0.0, 0.0, 0.0, 1.0);
+
+				float2 uv = (fragCoord - 0.5 * ST_JominiResolution.xy) / ST_JominiResolution.y;
+				float3 ro = float3(0.0, 0.0, 0.0);
+				float3 rd = normalize(float3(uv, 1.0));
+				if (ST_JominiMouse.z > 0.0) {
+					float2 m = (ST_JominiMouse.xy / ST_JominiResolution.xy) * 2.0 - 1.0;
+					rd.yz = mul(rd.yz, ST_rot(-m.y * 1.2));
+					rd.xz = mul(rd.xz, ST_rot(-m.x * ST_PI));
+				} else {
+					rd.yz = mul(rd.yz, ST_rot(sin(GlobalTime * 0.3) * 0.12));
+					rd.xz = mul(rd.xz, ST_rot(sin(GlobalTime * 0.2) * 0.35));
+				}
+				float3 bg = ST_getFlatWaterBackground(uv);
+				float3 col = bg;
+				float d = ST_raymarch(ro, rd);
+				if (d < ST_MAX_DIST) {
+					float3 p = ro + rd * d;
+					float3 n = ST_getNormal(p);
+					float id = 0.0;
+					int emotion = 0;
+					float3 localP = ST_toMaskLocal(p, id, emotion);
+					float3 marbleAlbedo = ST_getBlackMarble(localP, id);
+					float3 keyDir = normalize(float3(0.25, 0.85, 0.35));
+					float3 viewDir = -rd;
+
+					float3 halfVec = normalize(keyDir + viewDir);
+					float diff = max(dot(n, keyDir), 0.0);
+					float spec = pow(max(dot(n, halfVec), 0.0), 56.0);
+					float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+					float underGlow = max(dot(n, float3(0.0, -1.0, 0.0)), 0.0);
+					col = marbleAlbedo * (diff * 0.9 + 0.18);
+					col += float3(0.95, 0.92, 0.88) * spec * 0.68;
+					col += float3(0.55, 0.12, 0.16) * underGlow * 0.30;
+					col += float3(0.55, 0.65, 0.85) * fresnel * 0.58;
+					col = lerp(col, bg, smoothstep(8.0, 18.0, d) * 0.45);
+				}
+				col = pow(col, float3(0.4545, 0.4545, 0.4545));
+				fragColor = float4(col, 1.0);
+
+				return float4(fragColor.rgb * Input.Color.rgb, fragColor.a * Input.Color.a);
+			}
+		]]
+	}
 }
 # SampleImageSprite( Texture, Input.UV0 );
 
@@ -1993,4 +2404,19 @@ Effect DeepUmbraBGDisabled
 	PixelShader = "PS_DeepUmbra"
 	
 	Defines = { "BG" "DISABLED" }
+}
+
+Effect CirclingMasks
+{
+	VertexShader = "VS_Default"
+	PixelShader = "PS_CirclingMasks"
+	BlendState = "BlendState"
+	Defines = { "EVENT" }
+}
+Effect CirclingMasksDisabled
+{
+	VertexShader = "VS_Default"
+	PixelShader = "PS_CirclingMasks"
+	BlendState = "BlendState"
+	Defines = { "DISABLED" }
 }
