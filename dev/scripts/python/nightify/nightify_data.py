@@ -658,29 +658,28 @@ replace_vanilla_environments = {
 # TODO: it does break for ingame.txt. need manual checking
 replace_religion_triggers = {
 	# religions
-	"{ religion = religion:christianity_religion }":	"{ is_POD_christian_religion_trigger = yes }",
-	"{ religion = religion:islam_religion }":			"{ is_POD_muslim_religion_trigger = yes }",
-	"\.religion \??= religion:islam_religion":			".faith ?= { is_POD_muslim_religion_trigger = yes }",
-	"{ religion = religion:zoroastrianism_religion }":	"{ is_POD_zoroastrian_religion_trigger = yes }",
-	"\.religion \??= religion:zoroastrianism_religion":	".faith ?= { is_POD_zoroastrian_religion_trigger = yes }",
-	"{ religion = religion:germanic_religion }":		"{ is_POD_norse_religion_trigger = yes }",
-	"faith = faith:norse_pagan":						"faith = { is_POD_norse_religion_trigger = yes }",
+	"{ religion = religion:christianity_religion }":	"{ POD_is_christian_derived_faith = yes }",
+	"{ religion = religion:islam_religion }":			"{ POD_is_muslim_derived_faith = yes }",
+	"\.religion \??= religion:islam_religion":			".faith ?= { POD_is_muslim_derived_faith = yes }",
+	"{ religion = religion:zoroastrianism_religion }":	"{ POD_is_zoroastrian_faith = yes }",
+	"\.religion \??= religion:zoroastrianism_religion":	".faith ?= { POD_is_zoroastrian_faith = yes }",
+	"{ religion = religion:germanic_religion }":		"{ POD_is_norse_faith = yes }",
+	"faith = faith:norse_pagan":						"faith = { POD_is_norse_faith = yes }",
 	# government flags
 	"government_has_flag = government_is_nomadic":		"POD_khans_of_the_steppe_event_bg_trigger = yes",
 }
 
-# TODO: change to new PAM triggers after refactoring them
 vanilla_religion_warnings = {
-	"religion:christianity_religion":	"is_POD_christian_religion_trigger = yes",
-	"faith:orthodox":					"is_POD_orthodox_religion_trigger = yes",
-	"religion:islam_religion":			"is_POD_muslim_religion_trigger = yes",
-	"religion:zoroastrianism_religion":	"is_POD_zoroastrian_religion_trigger = yes",
-	"religion:germanic_religion":		"is_POD_norse_religion_trigger = yes",
-	"faith:norse_pagan":				"is_POD_norse_religion_trigger = yes",
+	"religion:christianity_religion":	"POD_is_christian_derived_faith = yes",
+	"faith:orthodox":					"POD_is_orthodox_christian_faith = yes",
+	"religion:islam_religion":			"POD_is_muslim_derived_faith = yes",
+	"religion:zoroastrianism_religion":	"POD_is_zoroastrian_faith = yes",
+	"religion:germanic_religion":		"POD_is_norse_faith = yes",
+	"faith:norse_pagan":				"POD_is_norse_faith = yes",
 	"religion:hinduism_religion":		"religion:raktasadhus_religion",
-	"rf_eastern":						"is_POD_eastern_religion_trigger = yes",
+	"rf_eastern":						"POD_is_eastern_faith = yes",
 	"rf_pagan":							"POD_nature_dwelling_pagan_event_bg_trigger = yes",
-	# TODO: separate out is_POD_eastern_religion_trigger into south asian and east asian graphics
+	# TODO: separate out POD_is_eastern_faith into south asian and east asian graphics
 }
 
 nomadic_gov_warning = "government_has_flag = government_is_nomadic"
